@@ -6,10 +6,6 @@ import type { ProductProvenance } from "../types/ethers-contracts/ProductProvena
 
 const { ethers, networkHelpers } = await network.create();
 
-// ---------------------------------------------------------------------------
-// Fixtures & helpers
-// ---------------------------------------------------------------------------
-
 const DAY = 24n * 60n * 60n;
 const TWO_YEARS = 730n * DAY;
 
@@ -27,11 +23,7 @@ const TRANSFERABLE_TERMS = { durationSeconds: TWO_YEARS, maxClaims: 2, transfera
 /** Warranty that dies with the first buyer. */
 const NON_TRANSFERABLE_TERMS = { durationSeconds: TWO_YEARS, maxClaims: 2, transferable: false };
 
-/**
- * Enum values mirrored from the Solidity contract.
- * ethers.js v6 decodes every integer - including enums - as a `bigint`,
- * so these constants are bigints as well.
- */
+/** Enums mirrored from the contract; ethers.js v6 decodes them as `bigint`. */
 const Role = {
   Unknown: 0n,
   Manufacturer: 1n,
@@ -80,10 +72,6 @@ describe("ProductProvenance", function () {
     await provenance.connect(manufacturer).registerProduct(serialNumber, MODEL, terms, ZERO_HASH);
     return await provenance.getProductIdBySerial(serialNumber);
   }
-
-  // -------------------------------------------------------------------------
-  // Registration
-  // -------------------------------------------------------------------------
 
   describe("Registration", function () {
     it("registers a unit and stores id, serial, model, manufacturer and owner", async function () {
@@ -205,10 +193,6 @@ describe("ProductProvenance", function () {
       expect(await provenance.authorizedManufacturers(manufacturer.address)).to.equal(true);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // Chain of custody
-  // -------------------------------------------------------------------------
 
   describe("Chain of custody", function () {
     it("records Manufacturer -> Retailer -> Customer -> Resale", async function () {
@@ -358,10 +342,6 @@ describe("ProductProvenance", function () {
       expect(await provenance.isWarrantyValid(productId)).to.equal(true);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // Warranty claims
-  // -------------------------------------------------------------------------
 
   describe("Warranty claims", function () {
     /** Moves a freshly registered unit from the manufacturer to an end customer. */
@@ -514,10 +494,6 @@ describe("ProductProvenance", function () {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Recalls and warranty administration
-  // -------------------------------------------------------------------------
-
   describe("Recalls and warranty administration", function () {
     it("recalls a unit, voids its warranty and blocks further transfers", async function () {
       const { provenance, manufacturer, retailer } = await networkHelpers.loadFixture(deployFixture);
@@ -599,10 +575,6 @@ describe("ProductProvenance", function () {
       expect(await provenance.isWarrantyValid(productId)).to.equal(false);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // Views
-  // -------------------------------------------------------------------------
 
   describe("Views", function () {
     it("looks a product up by the serial number printed on the unit", async function () {

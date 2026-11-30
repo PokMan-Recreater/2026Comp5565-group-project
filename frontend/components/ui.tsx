@@ -5,14 +5,7 @@ import type { ReactNode } from "react";
 import { WARRANTY_STATUS, hashEvidence, label } from "@/lib/contracts";
 import { shortAddress } from "@/lib/format";
 
-/**
- * Small presentational pieces shared by every console.
- *
- * Keeping them in one module means the four role screens (manufacturer, retailer,
- * customer, service centre) look and behave identically, which is what the report's
- * "Accessibility & Usability" section describes: same labels, same feedback, same
- * focus order everywhere.
- */
+/** Presentational pieces shared by every console, so the four role screens stay consistent. */
 
 export const INPUT_CLASS =
   "w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100";
@@ -95,9 +88,8 @@ export function RoleBadges({ roles }: { roles: { label: string; held: boolean }[
 }
 
 /**
- * Optional free-text evidence note. Only `keccak256(note)` goes on-chain, which is
- * the privacy compromise documented in the report: the invoice stays off-chain,
- * the digest proves it did not change.
+ * Optional free-text evidence note. Only `keccak256(note)` goes on-chain, so the invoice
+ * stays off-chain while the digest proves it did not change.
  */
 export function EvidenceField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const hash = hashEvidence(value);

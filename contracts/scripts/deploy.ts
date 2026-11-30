@@ -5,19 +5,13 @@ import { fileURLToPath } from "node:url";
 import { network } from "hardhat";
 
 /**
- * Deploys `ProductWarrantyRegistry` to the network selected with `--network`.
+ * Deploys `ProductWarrantyRegistry` to the selected `--network`:
  *
  *   npx hardhat run scripts/deploy.ts --network localhost
  *   npx hardhat run scripts/deploy.ts --network sepolia
  *
- * The deployer becomes the `DEFAULT_ADMIN_ROLE` holder (the role administrator).
- * Every supply-chain role (`MANUFACTURER_ROLE`, `RETAILER_ROLE`, `CUSTOMER_ROLE`,
- * `SERVICE_CENTER_ROLE`) is granted afterwards through `grantRole`:
- * `seed-demo.ts` does that for the local demo accounts, `grant-roles.ts` for a
- * public network.
- *
- * The deployment is recorded in `contracts/deployments/<network>.json`, which
- * `npm run export:abi` then copies into the frontend workspace.
+ * The deployer becomes the `DEFAULT_ADMIN_ROLE` holder. The record is written to
+ * `contracts/deployments/<network>.json`, which `npm run export:abi` copies to the frontend.
  */
 const { ethers, networkName } = await network.create();
 
@@ -37,9 +31,6 @@ console.log(`\nProductWarrantyRegistry deployed to ${address}`);
 console.log(`Mined in block ${deploymentBlock}`);
 console.log(`Admin   : ${deployer.address} (DEFAULT_ADMIN_ROLE - grants every other role)`);
 
-// ---------------------------------------------------------------------------
-// Persist the deployment so other tooling can find it
-// ---------------------------------------------------------------------------
 const contractsRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const deploymentsDir = join(contractsRoot, "deployments");
 await mkdir(deploymentsDir, { recursive: true });

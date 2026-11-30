@@ -5,22 +5,13 @@ import { fileURLToPath } from "node:url";
 import { network } from "hardhat";
 
 /**
- * Grants supply-chain roles on an already deployed registry.
+ * Grants supply-chain roles on a deployed registry:
  *
  *   npx hardhat run scripts/grant-roles.ts --network sepolia
  *
- * The constructor only grants `DEFAULT_ADMIN_ROLE`, so every other role has to be
- * handed out explicitly. The accounts are read from `contracts/.env` (see
- * `.env.example`), as comma separated address lists:
- *
- *   MANUFACTURER_ADDRESSES=0xabc...,0xdef...
- *   RETAILER_ADDRESSES=0xabc...
- *   CUSTOMER_ADDRESSES=0xabc...,0xdef...
- *   SERVICE_CENTER_ADDRESSES=0xabc...
- *
- * The caller must hold `DEFAULT_ADMIN_ROLE`, i.e. be the deployer (or an account it
- * promoted). On `localhost` prefer `npm run seed:local`, which grants the roles to the
- * demo accounts automatically.
+ * The constructor only grants `DEFAULT_ADMIN_ROLE`, so the rest are handed out from the
+ * comma separated address lists in `contracts/.env` (see `.env.example`). The caller must
+ * hold `DEFAULT_ADMIN_ROLE`. On localhost, `npm run seed:local` does this for you.
  */
 const { ethers, networkName } = await network.create();
 

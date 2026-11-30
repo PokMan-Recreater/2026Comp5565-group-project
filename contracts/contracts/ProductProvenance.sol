@@ -6,34 +6,13 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 /**
  * @title  ProductProvenance
  * @author COMP5565 Group Project
- * @notice On-chain registry that records the provenance (chain of custody) and the
- *         warranty status of physical products.
+ * @notice Earlier iteration of the registry, using `Ownable` plus an explicit
+ *         `authorizedManufacturers` mapping instead of AccessControl.
  *
- * The contract models the typical real-world life of a durable good:
- *
- *     Manufacturer --> Retailer --> Customer --> (Resale) --> Customer #2
- *                                                         \-> Service centre
- *
- * Every hand-over is appended to an immutable, per-product ownership history so that
- * any party can independently verify where a unit came from and who owns it today.
- * Warranty terms are fixed at registration time, while the mutable warranty state
- * (claims used, voided flag, extended expiry) is tracked separately.
- *
- * Design notes
- * ------------
- * - `productId` is a sequential `uint256` assigned by the contract and used as the
- *   primary key everywhere. The manufacturer supplied `serialNumber` is hashed and
- *   mapped to it so that a serial number can only ever be registered once.
- * - Arrays are kept in dedicated mappings instead of inside the `Product` struct so
- *   that reading a product never pays for its whole history.
- * - Custom errors are used instead of revert strings (cheaper, and typed for the
- *   frontend / test-suite).
+ * Kept as a second, complete implementation for comparison; the contract wired to the
+ * frontend is ProductWarrantyRegistry.
  */
 contract ProductProvenance is Ownable {
-  // ---------------------------------------------------------------------
-  // Types
-  // ---------------------------------------------------------------------
-
   /// @notice The role a holder plays in the supply chain.
   enum PartyRole {
     Unknown, // 0
@@ -130,10 +109,6 @@ contract ProductProvenance is Ownable {
     uint32 recallCount; // how many times the unit was recalled
   }
 
-  // ---------------------------------------------------------------------
-  // Errors
-  // ---------------------------------------------------------------------
-
   error ProductNotFound(uint256 productId);
   error NotProductOwner(uint256 productId, address caller);
   error NotAuthorizedManufacturer(address caller);
@@ -151,10 +126,6 @@ contract ProductProvenance is Ownable {
   error ClaimAlreadyResolved(uint256 productId, uint256 claimId);
   error NothingToExtend();
   error WarrantyAlreadyVoided(uint256 productId);
-
-  // ---------------------------------------------------------------------
-  // Events
-  // ---------------------------------------------------------------------
 
   event ManufacturerAuthorized(address indexed manufacturer, bool authorized);
   event ProductRegistered(
@@ -182,10 +153,6 @@ contract ProductProvenance is Ownable {
   event WarrantyExtended(uint256 indexed productId, uint64 newExpirationTime);
   event ProductRecalled(uint256 indexed productId, address indexed manufacturer, string reason);
 
-  // ---------------------------------------------------------------------
-  // Storage
-  // ---------------------------------------------------------------------
-
   /// @notice Id handed to the next registered product. Ids start at 1 so that
   ///         `productId == 0` always means "does not exist".
   uint256 private _nextProductId = 1;
@@ -205,10 +172,6 @@ contract ProductProvenance is Ownable {
   /// @notice Accounts allowed to register new products (and to resolve claims).
   mapping(address account => bool authorized) public authorizedManufacturers;
 
-  // ---------------------------------------------------------------------
-  // Modifiers
-  // ---------------------------------------------------------------------
-
   modifier onlyAuthorizedManufacturer() {
     if (!authorizedManufacturers[msg.sender]) revert NotAuthorizedManufacturer(msg.sender);
     _;
@@ -224,10 +187,6 @@ contract ProductProvenance is Ownable {
     _;
   }
 
-  // ---------------------------------------------------------------------
-  // Construction
-  // ---------------------------------------------------------------------
-
   /**
    * @param initialOwner Project admin / registry operator. Also becomes the first
    *        authorised manufacturer so the registry is usable right after deployment.
@@ -236,10 +195,6 @@ contract ProductProvenance is Ownable {
     authorizedManufacturers[initialOwner] = true;
     emit ManufacturerAuthorized(initialOwner, true);
   }
-
-  // ---------------------------------------------------------------------
-  // Manufacturer management
-  // ---------------------------------------------------------------------
 
   /**
    * @notice Grant or revoke the right to register products and resolve claims.
@@ -250,10 +205,6 @@ contract ProductProvenance is Ownable {
     authorizedManufacturers[manufacturer] = authorized;
     emit ManufacturerAuthorized(manufacturer, authorized);
   }
-
-  // ---------------------------------------------------------------------
-  // Registration
-  // ---------------------------------------------------------------------
 
   /**
    * @notice Register a newly manufactured unit on-chain.
@@ -322,10 +273,6 @@ contract ProductProvenance is Ownable {
     );
   }
 
-  // ---------------------------------------------------------------------
-  // Chain of custody
-  // ---------------------------------------------------------------------
-
   /**
    * @notice Hand the unit over to a new holder and append the hop to the history.
    * @dev Only the current owner can transfer. A `Resale` of a unit whose warranty
@@ -381,10 +328,6 @@ contract ProductProvenance is Ownable {
 
     emit ProductOwnershipTransferred(productId, previousOwner, newOwner, newOwnerRole, reason, evidenceHash);
   }
-
-  // ---------------------------------------------------------------------
-  // Warranty handling
-  // ---------------------------------------------------------------------
 
   /**
    * @notice File a warranty claim as the current owner of the unit.
@@ -487,10 +430,6 @@ contract ProductProvenance is Ownable {
     emit ProductRecalled(productId, msg.sender, reason);
   }
 
-  // ---------------------------------------------------------------------
-  // Views
-  // ---------------------------------------------------------------------
-
   /// @notice Full record of a product.
   function getProduct(uint256 productId) external view productExists(productId) returns (Product memory) {
     return _products[productId];
@@ -572,10 +511,6 @@ contract ProductProvenance is Ownable {
 
     return true;
   }
-
-  // ---------------------------------------------------------------------
-  // Internals
-  // ---------------------------------------------------------------------
 
   function _hashSerial(string calldata serialNumber) private pure returns (bytes32) {
     return keccak256(abi.encodePacked(serialNumber));

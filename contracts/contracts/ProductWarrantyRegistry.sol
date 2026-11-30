@@ -6,48 +6,16 @@ import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 /**
  * @title  ProductWarrantyRegistry
  * @author COMP5565 Group Project
- * @notice On-chain registry for the provenance (chain of custody) and the warranty of
- *         physical products, driven by four explicit supply-chain roles.
+ * @notice On-chain registry for the chain of custody and the warranty of physical products.
  *
- * The contract models the standard life of a durable good:
+ * Four AccessControl roles cover the supply chain: manufacturer, retailer, customer and
+ * service centre. Every hand-over appends to a per-product history, and the warranty state
+ * is derived from the clock and the claim counter instead of being trusted from storage.
  *
- *     Manufacturer --> Retailer --> Customer --> (secondary resale) --> Customer #2
- *
- * Every hand-over is appended to an immutable, per-product ownership history, so any
- * party can independently verify where a unit came from and who owns it today.
- *
- * Roles (OpenZeppelin `AccessControl`)
- * ------------------------------------
- * - `DEFAULT_ADMIN_ROLE`  : registry operator, grants / revokes the roles below.
- * - `MANUFACTURER_ROLE`   : `registerProduct`, `transferToRetailer`, `voidWarranty`, `recallProduct`.
- * - `RETAILER_ROLE`       : `transferToCustomer` (retail sale).
- * - `CUSTOMER_ROLE`       : `transferOwnership` (secondary resale), `submitWarrantyClaim`.
- * - `SERVICE_CENTER_ROLE` : `resolveWarrantyClaim`, `logServiceAction`.
- *
- * Design notes
- * ------------
- * - `productId` is a sequential `uint256` assigned by the contract and used as the primary
- *   key. The manufacturer supplied `serialNumber` is hashed and mapped to it, so a serial
- *   number can only ever be registered once while the readable serial stays in the struct.
- * - The chain of custody and the warranty claims live in dedicated mappings instead of
- *   arrays inside `Product`, so reading a product never pays for its whole history.
- * - Warranty expiry is *derived* from the block timestamp and the claim counter
- *   (`getWarrantyStatus` / `isWarrantyActive`), so a warranty can never look active just
- *   because nobody poked the contract. The stored `Warranty.status` is synced lazily by
- *   `_syncWarrantyStatus` on every state changing interaction (and can be poked by anyone
- *   through `syncWarrantyStatus`), which is when `WarrantyExpired` is emitted.
- * - The warranty *duration* is frozen at registration, but the clock belongs to the customer:
- *   `registerProduct` only opens a provisional window (`startDate = registration time`) and the
- *   retail sale (`transferToCustomer`, i.e. the purchase date) re-bases it, so the end consumer
- *   always receives the full term no matter how long the unit sat in stock.
- * - Custom errors are used instead of revert strings (cheaper, and typed for the frontend).
- * - Structs are packed so that `Warranty` occupies a single 32 byte storage slot.
+ * The warranty clock starts at the retail sale, so a unit can sit in stock without eating
+ * into the buyer's term. Resale does not restart it.
  */
 contract ProductWarrantyRegistry is AccessControl {
-  // ---------------------------------------------------------------------
-  // Roles
-  // ---------------------------------------------------------------------
-
   /// @notice May register units and hand them over to retailers.
   bytes32 public constant MANUFACTURER_ROLE = keccak256("MANUFACTURER_ROLE");
 
@@ -59,10 +27,6 @@ contract ProductWarrantyRegistry is AccessControl {
 
   /// @notice May adjudicate warranty claims (`resolveWarrantyClaim`).
   bytes32 public constant SERVICE_CENTER_ROLE = keccak256("SERVICE_CENTER_ROLE");
-
-  // ---------------------------------------------------------------------
-  // Types
-  // ---------------------------------------------------------------------
 
   /// @notice The role a holder plays in the supply chain (stored in the ownership history).
   enum PartyRole {
@@ -81,7 +45,7 @@ contract ProductWarrantyRegistry is AccessControl {
     Recalled // 4 - pulled back by the manufacturer
   }
 
-  /// @notice Warranty state, as required by the product specification.
+  /// @notice Warranty state.
   enum WarrantyStatus {
     None, // 0 - no warranty (unregistered product)
     Active, // 1 - claims can be filed
@@ -121,14 +85,13 @@ contract ProductWarrantyRegistry is AccessControl {
   }
 
   /**
-   * @notice Warranty of one unit: the terms frozen at registration plus the live counters.
-   * @dev Packed into a single 32 byte storage slot (8 + 8 + 4 + 4 + 1 = 25 bytes).
-   * @param startDate      Start of the warranty window: registration time until the retail sale,
-   *                       the customer's purchase date afterwards.
-   * @param expirationDate Timestamp at which the warranty stops being active (startDate + duration).
-   * @param maxClaims      Maximum number of claims allowed; `0` means unlimited.
-   * @param claimCount     Claims filed so far (every submission counts, see `submitWarrantyClaim`).
-   * @param status         Stored status; expiry is derived, `Void` is only ever set explicitly.
+   * @notice Warranty terms and the live counters for one unit.
+   * @dev 8 + 8 + 4 + 4 + 1 = 25 bytes, so the whole struct fits in one storage slot.
+   * @param startDate      Registration time until the sale, the customer's purchase date afterwards.
+   * @param expirationDate startDate plus the duration agreed at registration.
+   * @param maxClaims      Claim limit; `0` means unlimited.
+   * @param claimCount     Claims filed so far, counting every submission.
+   * @param status         Stored status; expiry is derived, `Void` is only set explicitly.
    */
   struct Warranty {
     uint64 startDate;
@@ -177,15 +140,13 @@ contract ProductWarrantyRegistry is AccessControl {
 
   /**
    * @notice One servicing action logged against a unit by a service centre.
-   * @dev This is the "log servicing actions" half of the service-centre role: it records
-   *      what was done (repair, part replacement, diagnostic...) without touching the
-   *      warranty state. Servicing is allowed even on a recalled or expired unit, because
-   *      the log is evidence, not a claim.
+   * @dev Records what was done without touching the warranty state. Servicing is allowed on
+   *      an expired or recalled unit because the log is evidence, not a claim.
    * @param recordId     Index within the product's service log.
    * @param serviceCenter Account that logged the action.
    * @param loggedAt     Block timestamp of the log entry.
-   * @param action       Human readable description of the work performed.
-   * @param evidenceHash keccak256 of the job sheet / photos (or bytes32(0)).
+   * @param action       Description of the work performed.
+   * @param evidenceHash keccak256 of the job sheet or photos (or bytes32(0)).
    */
   struct ServiceRecord {
     uint256 recordId;
@@ -194,10 +155,6 @@ contract ProductWarrantyRegistry is AccessControl {
     string action;
     bytes32 evidenceHash;
   }
-
-  // ---------------------------------------------------------------------
-  // Errors
-  // ---------------------------------------------------------------------
 
   error ZeroAddress();
   error EmptySerialNumber();
@@ -219,10 +176,6 @@ contract ProductWarrantyRegistry is AccessControl {
   error UnknownClaim(uint256 productId, uint256 claimId);
   error ClaimAlreadyResolved(uint256 productId, uint256 claimId);
   error UnknownOwnershipRecord(uint256 productId, uint256 index);
-
-  // ---------------------------------------------------------------------
-  // Events
-  // ---------------------------------------------------------------------
 
   event ProductRegistered(
     uint256 indexed productId,
@@ -263,10 +216,6 @@ contract ProductWarrantyRegistry is AccessControl {
     bytes32 evidenceHash
   );
 
-  // ---------------------------------------------------------------------
-  // Storage
-  // ---------------------------------------------------------------------
-
   /// @notice Id handed to the next registered product. Ids start at 1 so that
   ///         `productId == 0` always means "does not exist".
   uint256 private _nextProductId = 1;
@@ -286,29 +235,22 @@ contract ProductWarrantyRegistry is AccessControl {
   /// @notice productId => servicing actions logged by service centres.
   mapping(uint256 productId => ServiceRecord[] log) private _serviceLog;
 
-  // ---------------------------------------------------------------------
-  // Modifiers
-  // ---------------------------------------------------------------------
-
   /// @dev Reverts with `AccessControlUnauthorizedAccount` when the caller lacks the role.
   modifier onlyManufacturer() {
     _checkRole(MANUFACTURER_ROLE);
     _;
   }
 
-  /// @dev Reverts with `AccessControlUnauthorizedAccount` when the caller lacks the role.
   modifier onlyRetailer() {
     _checkRole(RETAILER_ROLE);
     _;
   }
 
-  /// @dev Reverts with `AccessControlUnauthorizedAccount` when the caller lacks the role.
   modifier onlyCustomer() {
     _checkRole(CUSTOMER_ROLE);
     _;
   }
 
-  /// @dev Reverts with `AccessControlUnauthorizedAccount` when the caller lacks the role.
   modifier onlyServiceCenter() {
     _checkRole(SERVICE_CENTER_ROLE);
     _;
@@ -324,35 +266,23 @@ contract ProductWarrantyRegistry is AccessControl {
     _;
   }
 
-  // ---------------------------------------------------------------------
-  // Construction
-  // ---------------------------------------------------------------------
-
   /**
-   * @notice Deploys the registry and makes `initialAdmin` the role administrator.
-   * @dev Every other role (manufacturer, retailer, customer, service centre) is granted
-   *      afterwards through `grantRole`, so the deployer can hand over control completely.
-   * @param initialAdmin Account allowed to grant and revoke roles.
+   * @param initialAdmin Account allowed to grant and revoke roles. Every other role is
+   *        handed out afterwards through `grantRole`.
    */
   constructor(address initialAdmin) {
     if (initialAdmin == address(0)) revert ZeroAddress();
     _grantRole(DEFAULT_ADMIN_ROLE, initialAdmin);
   }
 
-  // ---------------------------------------------------------------------
-  // Registration
-  // ---------------------------------------------------------------------
-
   /**
-   * @notice Register a newly manufactured unit on-chain.
-   * @dev Only accounts holding `MANUFACTURER_ROLE` can register. The caller becomes both the
-   *      manufacturer of record and the first owner. The warranty window written here is only
-   *      provisional: `transferToCustomer` re-bases it to the customer's purchase date, so the
-   *      end consumer always receives the full `warrantyDurationSeconds`.
+   * @notice Register a newly manufactured unit and open its warranty.
+   * @dev The caller becomes the manufacturer of record and the first owner. The window
+   *      written here is provisional; the retail sale re-bases it to the purchase date.
    * @param serialNumber            Serial printed on the unit; must be globally unique.
-   * @param model                   Static model description (brand, model, metadata URI, ...).
-   * @param warrantyDurationSeconds Warranty length in seconds, counted from the retail sale (must be > 0).
-   * @param maxClaims               Maximum number of claims allowed; `0` means unlimited.
+   * @param model                   Brand, model and metadata of the unit.
+   * @param warrantyDurationSeconds Warranty length in seconds, counted from the retail sale.
+   * @param maxClaims               Claim limit; `0` means unlimited.
    * @return productId              Sequential id of the new unit (ids start at 1).
    */
   function registerProduct(
@@ -370,7 +300,7 @@ contract ProductWarrantyRegistry is AccessControl {
 
     productId = _nextProductId;
     unchecked {
-      // `_nextProductId` is a uint256 counter that only ever increases by one.
+      // One id per registration, so this cannot overflow in practice.
       _nextProductId = productId + 1;
     }
 
@@ -412,17 +342,12 @@ contract ProductWarrantyRegistry is AccessControl {
     emit WarrantyCreated(productId, startDate, expirationDate, maxClaims);
   }
 
-  // ---------------------------------------------------------------------
-  // Chain of custody
-  // ---------------------------------------------------------------------
-
   /**
-   * @notice Ship a unit from the manufacturer to a retailer (or distributor).
-   * @dev Only the manufacturer that currently owns the unit, and the receiver must hold
-   *      `RETAILER_ROLE`.
+   * @notice Ship a unit from the manufacturer to a retailer or distributor.
+   * @dev The caller must own the unit and the receiver must hold `RETAILER_ROLE`.
    * @param productId    Unit being shipped.
    * @param retailer     Receiving retailer address.
-   * @param evidenceHash keccak256 of the invoice / delivery note (or bytes32(0)).
+   * @param evidenceHash keccak256 of the invoice or delivery note (or bytes32(0)).
    */
   function transferToRetailer(
     uint256 productId,
@@ -442,12 +367,11 @@ contract ProductWarrantyRegistry is AccessControl {
   }
 
   /**
-   * @notice Complete a retail sale: hand the unit from the retailer to the end customer.
-   * @dev Callable by the retailer that currently owns the unit; the buyer must hold
-   *      `CUSTOMER_ROLE`. This sale *is* the customer's purchase date, so the warranty clock
-   *      starts here and the buyer receives the full duration agreed at registration.
+   * @notice Complete a retail sale from the retailer to the end customer.
+   * @dev This call is the purchase date, so it starts the warranty clock and the buyer
+   *      receives the full duration agreed at registration.
    * @param productId    Unit being sold.
-   * @param customer     Buying customer address.
+   * @param customer     Buying customer address; must hold `CUSTOMER_ROLE`.
    * @param evidenceHash keccak256 of the receipt (or bytes32(0)).
    */
   function transferToCustomer(
@@ -471,11 +395,10 @@ contract ProductWarrantyRegistry is AccessControl {
   }
 
   /**
-   * @notice Secondary resale: hand the unit from one customer to another.
-   * @dev Callable by the customer that currently owns the unit; the buyer must hold
-   *      `CUSTOMER_ROLE`. Whatever is left of the warranty travels with the unit.
+   * @notice Secondary resale from one customer to another.
+   * @dev Whatever is left of the warranty travels with the unit.
    * @param productId    Unit being resold.
-   * @param newOwner     Buying customer address.
+   * @param newOwner     Buying customer address; must hold `CUSTOMER_ROLE`.
    * @param evidenceHash keccak256 of the private sale agreement (or bytes32(0)).
    */
   function transferOwnership(
@@ -498,18 +421,13 @@ contract ProductWarrantyRegistry is AccessControl {
     );
   }
 
-  // ---------------------------------------------------------------------
-  // Warranty handling
-  // ---------------------------------------------------------------------
-
   /**
    * @notice File a warranty claim as the current owner of the unit.
-   * @dev Callable by a `CUSTOMER_ROLE` holder that owns the unit, and only while the warranty
-   *      is `Active`. Every submission consumes one claim slot, so the warranty expires the
-   *      moment the last allowed claim is filed. Counting submissions rather than approvals is
-   *      deliberate: it makes claim spam unprofitable.
+   * @dev Every submission consumes a claim slot, so the warranty expires the moment the
+   *      last allowed claim is filed. Counting submissions rather than approvals keeps
+   *      claim spam unprofitable.
    * @param productId   Unit the claim is about.
-   * @param description Human readable fault description.
+   * @param description Fault description.
    * @return claimId    Index of the claim inside the product's claim list.
    */
   function submitWarrantyClaim(
@@ -554,12 +472,11 @@ contract ProductWarrantyRegistry is AccessControl {
 
   /**
    * @notice Approve or reject a pending claim.
-   * @dev Restricted to `SERVICE_CENTER_ROLE`. A rejected claim still consumes its slot
-   *      (anti-abuse, see `submitWarrantyClaim`), so resolving cannot resurrect a warranty.
+   * @dev A rejected claim still consumes its slot, so resolving never revives a warranty.
    * @param productId  Unit the claim belongs to.
    * @param claimId    Index of the claim within the product's claim list.
-   * @param approved   `true` to approve the claim, `false` to reject it.
-   * @param resolution Human readable outcome note (e.g. "replacement unit shipped").
+   * @param approved   `true` to approve, `false` to reject.
+   * @param resolution Outcome note stored on-chain.
    */
   function resolveWarrantyClaim(
     uint256 productId,
@@ -580,14 +497,12 @@ contract ProductWarrantyRegistry is AccessControl {
   }
 
   /**
-   * @notice Record a servicing action performed on a unit ("log servicing actions").
-   * @dev Restricted to `SERVICE_CENTER_ROLE`. Deliberately independent of the warranty
-   *      state: a service centre can record work on an expired, voided or recalled unit,
-   *      because the log is evidence rather than a claim. Charges nothing and does not
-   *      consume a claim slot.
+   * @notice Record a servicing action performed on a unit.
+   * @dev Independent of the warranty state: work can be logged on an expired, voided or
+   *      recalled unit, and no claim slot is consumed.
    * @param productId    Unit that was serviced.
-   * @param action       Human readable description of the work (e.g. "battery replaced").
-   * @param evidenceHash keccak256 of the job sheet / photos (or bytes32(0)).
+   * @param action       Description of the work (e.g. "battery replaced").
+   * @param evidenceHash keccak256 of the job sheet or photos (or bytes32(0)).
    * @return recordId    Index of the new entry inside the product's service log.
    */
   function logServiceAction(
@@ -613,7 +528,7 @@ contract ProductWarrantyRegistry is AccessControl {
 
   /**
    * @notice Void the warranty of a unit (abuse, missing serial, goodwill decision).
-   * @dev Only the manufacturer that registered the unit can void it.
+   * @dev Restricted to the manufacturer that registered the unit.
    */
   function voidWarranty(uint256 productId, string calldata reason) external productExists(productId) onlyManufacturer {
     if (bytes(reason).length == 0) revert EmptyReason();
@@ -626,8 +541,8 @@ contract ProductWarrantyRegistry is AccessControl {
   }
 
   /**
-   * @notice Recall a unit: marks it recalled (blocking further transfers) and voids its warranty.
-   * @dev Only the manufacturer that registered the unit can recall it.
+   * @notice Recall a unit, which blocks further transfers and voids its warranty.
+   * @dev Restricted to the manufacturer that registered the unit.
    */
   function recallProduct(uint256 productId, string calldata reason) external productExists(productId) onlyManufacturer {
     if (bytes(reason).length == 0) revert EmptyReason();
@@ -643,34 +558,27 @@ contract ProductWarrantyRegistry is AccessControl {
   }
 
   /**
-   * @notice Refresh the stored warranty status of a unit.
-   * @dev `getWarrantyStatus` / `isWarrantyActive` always report the truth; this entry point lets
-   *      anyone persist an expiry that already happened (and emit `WarrantyExpired`) without
-   *      touching the unit, which is handy for indexers and for the frontend.
+   * @notice Persist a warranty expiry that has already happened.
+   * @dev Reads always derive the status, so this only aligns the stored value and emits
+   *      `WarrantyExpired` for indexers.
    */
   function syncWarrantyStatus(uint256 productId) external productExists(productId) {
     _syncWarrantyStatus(productId);
   }
 
-  // ---------------------------------------------------------------------
-  // Views
-  // ---------------------------------------------------------------------
-
-  /// @notice Full record of a unit: id, serial, model, manufacturer, owner, status and warranty.
+  /// @notice Full record of a unit.
   function getProduct(uint256 productId) external view productExists(productId) returns (Product memory) {
     return _products[productId];
   }
 
-  /// @notice Warranty of a unit (terms frozen at registration plus live counters).
+  /// @notice Warranty terms and live counters of a unit.
   function getWarranty(uint256 productId) external view productExists(productId) returns (Warranty memory) {
     return _products[productId].warranty;
   }
 
   /**
    * @notice Current warranty status, derived from the clock and the claim counter.
-   * @dev This is the canonical answer: a warranty whose duration elapsed or whose claim limit
-   *      was reached reports `Expired` even if the stored status was never synced on-chain.
-   *      Returns `None` for a product that does not exist.
+   * @dev Canonical answer: `Expired` even if the stored status was never synced.
    */
   function getWarrantyStatus(uint256 productId) public view returns (WarrantyStatus) {
     Product storage product = _products[productId];
@@ -760,10 +668,6 @@ contract ProductWarrantyRegistry is AccessControl {
     return _nextProductId - 1;
   }
 
-  // ---------------------------------------------------------------------
-  // Internals
-  // ---------------------------------------------------------------------
-
   /// @dev Appends one hop to the chain of custody and emits the matching event.
   function _appendOwnershipRecord(uint256 productId, OwnershipRecord memory record) private {
     _ownershipHistory[productId].push(record);
@@ -780,9 +684,7 @@ contract ProductWarrantyRegistry is AccessControl {
 
   /**
    * @dev Shared transfer routine: validates the receiver, moves ownership and records the hop.
-   *      Callers only choose which role the receiver must hold and the status the unit moves to.
-   *      The address checks run before the role lookup so that a bad address always reports the
-   *      precise reason instead of `RecipientNotAuthorized`.
+   *      Callers choose the role the receiver must hold and the status the unit moves to.
    */
   function _transfer(
     uint256 productId,
@@ -826,16 +728,9 @@ contract ProductWarrantyRegistry is AccessControl {
   }
 
   /**
-   * @dev Starts the customer warranty clock at the retail sale (the purchase date).
-   *
-   *      The terms are frozen at registration, so the full duration is still recoverable as
-   *      `expirationDate - startDate` (nothing mutates those two fields before the first sale).
-   *      A warranty that is already `Void`, or whose claim limit is used up, is left untouched:
-   *      a sale must never revive a dead warranty.
-   *
-   *      Re-basing also clears a provisional `Expired` that `syncWarrantyStatus` may have
-   *      persisted while the unit was still in stock, so a unit that sat on the shelf longer
-   *      than its duration still reaches the customer with the complete term.
+   * @dev Starts the warranty clock at the retail sale. The duration survives the move because
+   *      it is `expirationDate - startDate`, and neither field changes before the first sale.
+   *      A void or used-up warranty is left alone: a sale never revives it.
    */
   function _startWarrantyAtPurchase(uint256 productId) private {
     Warranty storage warranty = _products[productId].warranty;
@@ -854,9 +749,8 @@ contract ProductWarrantyRegistry is AccessControl {
   }
 
   /**
-   * @dev Persists an expiry that has already happened, so the stored status stops lying.
-   *      Runs on every state changing interaction that touches a unit; `syncWarrantyStatus`
-   *      exposes it publicly so anyone can trigger the transition (and its event).
+   * @dev Persists an expiry that has already happened. Runs on every state change that touches
+   *      a unit, and `syncWarrantyStatus` exposes it publicly so anyone can trigger the event.
    */
   function _syncWarrantyStatus(uint256 productId) private {
     Warranty storage warranty = _products[productId].warranty;

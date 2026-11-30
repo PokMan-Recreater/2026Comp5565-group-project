@@ -4,19 +4,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * Regenerates the frontend's contract bindings from the compiled Hardhat artifact.
+ * Regenerates the frontend's contract bindings from the compiled Hardhat artifact:
  *
  *   npm run compile && npm run export:abi
  *
- * It writes two files into the frontend workspace:
- *
- *   frontend/lib/abi/ProductWarrantyRegistry.ts   the ABI as a `const` assertion, so
- *                                                 viem / wagmi infer argument and
- *                                                 return types for free
- *   frontend/lib/deployed-contracts.json          chainId -> contract address, built
- *                                                 from `contracts/deployments/*.json`
- *
- * No network connection is required, so this works offline and in CI.
+ * Writes `frontend/lib/abi/*` (a `const` assertion for viem/wagmi plus a plain JSON copy
+ * for ethers.js) and `frontend/lib/deployed-contracts.json`. No network needed.
  */
 const CONTRACT_NAME = "ProductWarrantyRegistry";
 
@@ -27,9 +20,6 @@ const contractsRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const projectRoot = join(contractsRoot, "..");
 const frontendLib = join(projectRoot, "frontend", "lib");
 
-// ---------------------------------------------------------------------------
-// 1. Locate the compiled artifact
-// ---------------------------------------------------------------------------
 async function findArtifact(dir: string, fileName: string): Promise<string | undefined> {
   if (!existsSync(dir)) return undefined;
 
@@ -53,12 +43,7 @@ if (artifactPath === undefined) {
 
 const artifact = JSON.parse(await readFile(artifactPath, "utf8")) as { abi: unknown[] };
 
-// ---------------------------------------------------------------------------
-// 2. Write the ABI in two flavours
-//    - a `.ts` module with a `const` assertion, so viem / wagmi infer argument
-//      and return types
-//    - a plain `.json` file, so ethers.js can consume it directly
-// ---------------------------------------------------------------------------
+// Write the ABI twice: a typed module for viem/wagmi and plain JSON for ethers.js.
 const abiDir = join(frontendLib, "abi");
 await mkdir(abiDir, { recursive: true });
 
@@ -74,9 +59,6 @@ const abiJsonFile = join(abiDir, `${CONTRACT_NAME}.json`);
 await writeFile(abiJsonFile, `${JSON.stringify({ abi: artifact.abi }, null, 2)}\n`, "utf8");
 console.log(`ABI   -> frontend/lib/abi/${CONTRACT_NAME}.json (ethers.js flavour)`);
 
-// ---------------------------------------------------------------------------
-// 3. Collect every recorded deployment into a chainId -> address map
-// ---------------------------------------------------------------------------
 type Deployment = { contract?: string; networkName: string; chainId: string; address: string };
 const byChainId: Record<string, Deployment> = {};
 

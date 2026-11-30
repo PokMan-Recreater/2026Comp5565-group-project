@@ -18,10 +18,7 @@ import { useProductDetail, useRegistryAddress, useRegistryWrite, useRoles } from
 
 import { BUTTON_CLASS, Field, INPUT_CLASS, Row, StatusChip, TxFeedback, WarrantyChip } from "./ui";
 
-/**
- * Serial-number search box. It first resolves the serial number to a `productId`,
- * then hands that id to {@link ProductDetails} for the heavier reads.
- */
+/** Serial-number search. Resolves the serial to a product id, then renders the details. */
 export function ProductLookup() {
   const registry = useRegistryAddress();
   const [serialInput, setSerialInput] = useState("");
@@ -226,11 +223,8 @@ function ProductDetails({ productId }: { productId: bigint }) {
 }
 
 /**
- * Lets the current owner file a warranty claim.
- *
- * The contract asks for two conditions at once: `CUSTOMER_ROLE` and current
- * ownership. Every submission burns a claim slot, and the warranty expires the
- * moment the last slot is consumed - which is why the slot counter is shown.
+ * Lets the current owner file a claim. Every submission burns a slot, which is why the
+ * remaining-slot counter sits next to the button.
  */
 function ClaimForm({
   productId,

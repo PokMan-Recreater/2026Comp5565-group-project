@@ -26,12 +26,7 @@ import {
 } from "./ui";
 
 /**
- * Service-centre console: both halves of the role the specification asks for.
- *
- * 1. **Validate claims** - `resolveWarrantyClaim` approves or rejects a pending claim
- *    and stores the resolution note on-chain.
- * 2. **Log servicing actions** - `logServiceAction` appends a repair record to the
- *    unit's service log, independently of the warranty state.
+ * Service-centre console: resolve pending claims and append servicing records.
  */
 export function ServiceConsole() {
   const connection = useConnection();

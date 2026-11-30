@@ -5,19 +5,11 @@ import { fileURLToPath } from "node:url";
 import { network } from "hardhat";
 
 /**
- * Populates a freshly deployed registry with a realistic demo lifecycle so the
- * frontend has something to show:
+ * Seeds a deployed registry with a full demo lifecycle: roles, one unit, a retail sale,
+ * a claim and a servicing record. Run against a local node:
  *
- *   Manufacturer -> Retailer -> Customer -> (resale) -> Customer #2
- *   plus one warranty claim (submitted by the customer, resolved by the service
- *   centre) and one servicing action logged by the service centre.
- *
- * It also grants every supply-chain role, because the `ProductWarrantyRegistry`
- * constructor only grants `DEFAULT_ADMIN_ROLE`.
- *
- * Run it against a local node:
- *   npx hardhat node                                      # terminal 1
- *   npx hardhat run scripts/deploy.ts --network localhost  # terminal 2
+ *   npx hardhat node
+ *   npx hardhat run scripts/deploy.ts --network localhost
  *   npx hardhat run scripts/seed-demo.ts --network localhost
  */
 const { ethers, networkName } = await network.create();
@@ -45,7 +37,7 @@ console.log(`  customer             : ${customer.address}`);
 console.log(`  reseller (customer)  : ${reseller.address}`);
 console.log(`  service centre       : ${serviceCenter.address}\n`);
 
-// 0. Roles ---------------------------------------------------------------
+// 0. Roles
 const ROLES = [
   { role: await registry.MANUFACTURER_ROLE(), account: admin.address, label: "MANUFACTURER_ROLE" },
   { role: await registry.RETAILER_ROLE(), account: retailer.address, label: "RETAILER_ROLE" },
@@ -76,21 +68,21 @@ const SERIAL = `DEMO-${Date.now()}`;
 const DURATION = 730n * DAY;
 const MAX_CLAIMS = 3;
 
-// 1. Manufacture -------------------------------------------------------------
+// 1. Manufacture
 await (await registry.connect(admin).registerProduct(SERIAL, MODEL, DURATION, MAX_CLAIMS)).wait();
 
 const productId = await registry.getProductIdBySerial(SERIAL);
 console.log(`\nRegistered "${SERIAL}" as productId ${productId}`);
 
-// 2. Ship to the retailer ----------------------------------------------------
+// 2. Ship to the retailer
 await (await registry.connect(admin).transferToRetailer(productId, retailer.address, ethers.ZeroHash)).wait();
 console.log("Manufacturer -> Retailer");
 
-// 3. Retail sale -------------------------------------------------------------
+// 3. Retail sale
 await (await registry.connect(retailer).transferToCustomer(productId, customer.address, ethers.ZeroHash)).wait();
 console.log("Retailer -> Customer");
 
-// 4. Warranty claim, resolved by the service centre --------------------------
+// 4. Warranty claim, resolved by the service centre
 await (await registry.connect(customer).submitWarrantyClaim(productId, "Screen flickers at low brightness")).wait();
 await (
   await registry
@@ -99,17 +91,17 @@ await (
 ).wait();
 console.log("Customer filed claim #0, service centre approved it");
 
-// 5. Servicing action logged by the service centre ---------------------------
+// 5. Servicing action logged by the service centre
 await (
   await registry.connect(serviceCenter).logServiceAction(productId, "Replaced display module", ethers.ZeroHash)
 ).wait();
 console.log("Service centre logged a servicing action");
 
-// 6. Secondary resale --------------------------------------------------------
+// 6. Secondary resale
 await (await registry.connect(customer).transferOwnership(productId, reseller.address, ethers.ZeroHash)).wait();
 console.log("Customer -> Customer (resale); the remaining warranty travels with the unit");
 
-// Summary --------------------------------------------------------------------
+// Summary
 const product = await registry.getProduct(productId);
 const history = await registry.getOwnershipHistory(productId);
 const claims = await registry.getWarrantyClaims(productId);

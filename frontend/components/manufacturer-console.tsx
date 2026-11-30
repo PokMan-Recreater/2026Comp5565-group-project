@@ -10,12 +10,8 @@ import { useProductList, useRegistryAddress, useRegistryWrite, useRoles } from "
 import { BUTTON_CLASS, BUTTON_GHOST_CLASS, Field, INPUT_CLASS, TxFeedback, WarrantyChip } from "./ui";
 
 /**
- * Manufacturer console: a "my units" dashboard plus the two administrative levers
- * the contract gives the manufacturer *of record* (`voidWarranty`, `recallProduct`)
- * and the public status refresh (`syncWarrantyStatus`).
- *
- * The dashboard is built from `totalProducts()` + `getProduct(i)`; a production
- * deployment would index the `ProductRegistered` event instead.
+ * Manufacturer console: the units this manufacturer registered, plus void, recall and
+ * the manual status refresh.
  */
 export function ManufacturerConsole() {
   const connection = useConnection();

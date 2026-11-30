@@ -21,13 +21,8 @@ const INITIAL_FORM = {
 
 type FormState = typeof INITIAL_FORM;
 
-/**
- * Manufacturer screen: calls `registerProduct` on the registry.
- *
- * Only accounts holding `MANUFACTURER_ROLE` can submit - the contract reverts with
- * `AccessControlUnauthorizedAccount` otherwise, and the banner below warns before
- * the wallet prompt appears.
- */
+/** Manufacturer screen. The role check is enforced by the contract; the banner here is
+ *  just an early warning before the wallet prompt. */
 export function RegisterProductForm() {
   const connection = useConnection();
   const registry = useRegistryAddress();

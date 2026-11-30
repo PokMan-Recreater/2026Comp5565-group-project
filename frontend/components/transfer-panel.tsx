@@ -35,12 +35,8 @@ const TRANSFER_COPY: Record<TransferKind, { title: string; verb: string; hint: s
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
 
 /**
- * Ownership transfer screen: the single place where a unit changes hands.
- *
- * The contract exposes three typed transfer entry points instead of one generic one,
- * so the available action is derived from the connected wallet: a manufacturer ships
- * to a retailer, a retailer sells to a customer, a customer resells to a customer.
- * `evidenceHash` is the optional keccak256 digest of an off-chain document.
+ * Ownership transfer screen. The contract has three typed entry points rather than one
+ * generic one, so the available action is derived from the connected wallet's role.
  */
 export function TransferPanel() {
   const connection = useConnection();

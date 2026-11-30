@@ -6,10 +6,6 @@ import type { ProductWarrantyRegistry } from "../types/ethers-contracts/ProductW
 
 const { ethers, networkHelpers } = await network.create();
 
-// ---------------------------------------------------------------------------
-// Fixtures & helpers
-// ---------------------------------------------------------------------------
-
 const DAY = 24n * 60n * 60n;
 const TWO_YEARS = 730n * DAY;
 
@@ -24,11 +20,7 @@ const MODEL = {
 
 const ZERO_HASH = "0x0000000000000000000000000000000000000000000000000000000000000000";
 
-/**
- * Enum values mirrored from the Solidity contract.
- * ethers.js v6 decodes every integer - including enums - as a `bigint`,
- * so these constants are bigints as well.
- */
+/** Enums mirrored from the contract; ethers.js v6 decodes them as `bigint`. */
 const WarrantyStatus = { None: 0n, Active: 1n, Expired: 2n, Void: 3n } as const;
 const ExpirationReason = { DurationElapsed: 0n, ClaimLimitReached: 1n } as const;
 const PartyRole = { Unknown: 0n, Manufacturer: 1n, Retailer: 2n, Customer: 3n } as const;
@@ -37,10 +29,7 @@ const TransferReason = { Manufactured: 0n, Distribution: 1n, RetailSale: 2n, Res
 const ClaimStatus = { Pending: 0n, Approved: 1n, Rejected: 2n } as const;
 
 describe("ProductWarrantyRegistry", function () {
-  /**
-   * Deploys the registry from `admin` and grants each signer exactly one supply-chain role.
-   * `outsider` deliberately holds no role at all.
-   */
+  /** Grants each signer one supply-chain role; `outsider` holds none. */
   async function deployFixture() {
     const [admin, manufacturer, retailer, customer, reseller, serviceCenter, outsider] = await ethers.getSigners();
 
@@ -80,10 +69,6 @@ describe("ProductWarrantyRegistry", function () {
     await registry.connect(signers.manufacturer).transferToRetailer(productId, signers.retailer.address, ZERO_HASH);
     await registry.connect(signers.retailer).transferToCustomer(productId, signers.customer.address, ZERO_HASH);
   }
-
-  // -------------------------------------------------------------------------
-  // Roles & access control
-  // -------------------------------------------------------------------------
 
   describe("Roles & access control", function () {
     it("makes the deployer supplied account the role admin", async function () {
@@ -134,10 +119,6 @@ describe("ProductWarrantyRegistry", function () {
         .withArgs(outsider.address, await registry.DEFAULT_ADMIN_ROLE());
     });
   });
-
-  // -------------------------------------------------------------------------
-  // Registration
-  // -------------------------------------------------------------------------
 
   describe("Registration", function () {
     it("stores id, serial, model, manufacturer, owner, timestamp and lifecycle status", async function () {
@@ -267,10 +248,6 @@ describe("ProductWarrantyRegistry", function () {
       expect(await registry.isWarrantyActive(42n)).to.equal(false);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // Chain of custody
-  // -------------------------------------------------------------------------
 
   describe("Chain of custody", function () {
     it("records Manufacturer -> Retailer -> Customer -> Resale", async function () {
@@ -434,10 +411,6 @@ describe("ProductWarrantyRegistry", function () {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Purchase-date warranty start
-  // -------------------------------------------------------------------------
-
   describe("Purchase-date warranty start", function () {
     it("starts the customer warranty at the retail sale, not at registration", async function () {
       const { registry, manufacturer, retailer, customer } = await networkHelpers.loadFixture(deployFixture);
@@ -543,10 +516,6 @@ describe("ProductWarrantyRegistry", function () {
       expect(await registry.getWarrantyStatus(productId)).to.equal(WarrantyStatus.Active);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // Warranty claims
-  // -------------------------------------------------------------------------
 
   describe("Warranty claims", function () {
     it("files a pending claim, counts it and emits WarrantyClaimSubmitted", async function () {
@@ -681,10 +650,6 @@ describe("ProductWarrantyRegistry", function () {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Automatic expiration
-  // -------------------------------------------------------------------------
-
   describe("Automatic expiration", function () {
     it("stops accepting claims once the warranty duration has elapsed", async function () {
       const { registry, manufacturer, retailer, customer } = await networkHelpers.loadFixture(deployFixture);
@@ -796,10 +761,6 @@ describe("ProductWarrantyRegistry", function () {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Voiding & recalls
-  // -------------------------------------------------------------------------
-
   describe("Voiding & recalls", function () {
     it("lets the manufacturer of record void a warranty", async function () {
       const { registry, manufacturer, retailer, customer } = await networkHelpers.loadFixture(deployFixture);
@@ -894,10 +855,6 @@ describe("ProductWarrantyRegistry", function () {
       expect(claims.map((claim: any) => claim.status)).to.deep.equal([ClaimStatus.Pending, ClaimStatus.Pending]);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // Servicing log  (the "log servicing actions" half of the service-centre role)
-  // -------------------------------------------------------------------------
 
   describe("Servicing log", function () {
     it("lets a service centre log an action and emits ServiceActionLogged", async function () {

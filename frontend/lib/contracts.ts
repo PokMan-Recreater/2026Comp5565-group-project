@@ -23,12 +23,9 @@ type AddressMap = Record<string, DeploymentRecord>;
 export const DEFAULT_CHAIN_ID = Number(process.env.NEXT_PUBLIC_CHAIN_ID ?? CHAIN_IDS.hardhatLocal);
 
 /**
- * Resolves the deployed `ProductWarrantyRegistry` address for a chain.
- *
- * 1. `NEXT_PUBLIC_PRODUCT_WARRANTY_REGISTRY_ADDRESS` (see `.env.local.example`) wins.
- * 2. `NEXT_PUBLIC_PRODUCT_PROVENANCE_ADDRESS` is accepted as a legacy alias.
- * 3. Otherwise the address recorded by `npm run export:abi` is used.
- * 4. Falls back to the zero address so the app still renders before deployment.
+ * Resolves the deployed `ProductWarrantyRegistry` address for a chain: the env override
+ * wins, then the address recorded by `npm run export:abi`, then the zero address so the
+ * app still renders before anything is deployed.
  */
 export function getRegistryAddress(chainId: number = DEFAULT_CHAIN_ID): `0x${string}` {
   const fromEnv =
@@ -51,10 +48,6 @@ export function hasDeployment(chainId: number = DEFAULT_CHAIN_ID): boolean {
   return getRegistryAddress(chainId) !== ZERO_ADDRESS;
 }
 
-// ---------------------------------------------------------------------------
-// Roles (OpenZeppelin AccessControl: role id == keccak256 of the role name)
-// ---------------------------------------------------------------------------
-
 export const ROLE_HASH = {
   admin: keccak256(toHex("DEFAULT_ADMIN_ROLE")),
   manufacturer: keccak256(toHex("MANUFACTURER_ROLE")),
@@ -73,11 +66,11 @@ export const ROLE_LABEL: Record<RoleName, string> = {
   serviceCenter: "Service centre",
 };
 
-// ---------------------------------------------------------------------------
+//
 // Enums, mirrored from the Solidity contract so components can render labels
 // instead of raw numbers. Keys are strings because ABI decoders may hand back
 // either `number` or `bigint`.
-// ---------------------------------------------------------------------------
+//
 
 export const PARTY_ROLE: Record<string, string> = {
   "0": "Unknown",
@@ -134,19 +127,12 @@ export function label(map: Record<string, string>, value: number | bigint | unde
   return map[String(value)] ?? String(value);
 }
 
-/**
- * Hashes a free-text evidence note (invoice number, job sheet, photo caption...)
- * so only the 32 byte digest ever reaches the chain. An empty note means
- * "no evidence attached" and maps to `bytes32(0)`.
- */
+/** Hashes a free-text evidence note so only the digest reaches the chain. An empty note
+ *  means "no evidence" and maps to `bytes32(0)`. */
 export function hashEvidence(note: string): `0x${string}` {
   const trimmed = note.trim();
   return trimmed.length === 0 ? ZERO_HASH : keccak256(toHex(trimmed));
 }
-
-// ---------------------------------------------------------------------------
-// Struct shapes returned by the contract, used by the read hooks
-// ---------------------------------------------------------------------------
 
 export type ProductModelRecord = {
   brand: string;
